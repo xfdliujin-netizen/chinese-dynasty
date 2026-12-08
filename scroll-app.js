@@ -2965,8 +2965,11 @@
 
     function recomputeGeometry() {
       const bandH = Math.max(180, viewportEl.clientHeight || 300);
-      // 设计基准：轴线 204 + 卡片区约 139 = 348（几何恒定，卡片引线短档贴轴，不再多行深垂）
-      const v = Math.min(1.45, Math.max(0.60, (bandH - 8) / 348));
+      // 设计基准：轴线 204 + 卡片区约 139 = 348（人物视图含上排帝王区，需额外预留垂直空间）
+      const baseV = Math.min(1.45, Math.max(0.60, (bandH - 8) / 348));
+      const v = state.axisLayer === 'figures'
+        ? Math.min(baseV, Math.max(0.60, (bandH - 126) / 466))
+        : baseV;
       GEOM.v = v;
 
       const px = (n) => Math.round(n * v);
@@ -2978,7 +2981,7 @@
       const dynastyBottom = GEOM.subTops[2] + GEOM.subH;
       const emperorFocusHeight = px(CARD_H) * (1 + PERSON_CARD_FOCUS_GROWTH);
       GEOM.axisY = state.axisLayer === 'figures'
-        ? Math.ceil(dynastyBottom + emperorFocusHeight + px(12) + px(7) + 3 + 24)
+        ? Math.ceil(dynastyBottom + emperorFocusHeight + px(40) + px(7) + 3 + 12)
         : px(244);
       GEOM.slipW = Math.max(20, px(24));
       GEOM.stems = [px(12), px(24), px(38), px(52)];
