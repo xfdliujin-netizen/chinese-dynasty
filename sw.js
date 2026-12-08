@@ -1,7 +1,7 @@
 /* 历史长卷 Service Worker
  * 策略：核心资源预缓存（cache-first），跨域字体运行时缓存。
  * 更新 CACHE 版本号即可触发旧缓存清理、客户端下次打开即换新。 */
-const CACHE = 'atlas-v1';
+const CACHE = 'atlas-v2';
 const PRECACHE = [
   './',
   './index.html',

@@ -540,6 +540,7 @@
        宽度仅 34 设计单位（原横卡 100），轴下留白更疏朗，字距更从容
        ------------------------------------------------------------------ */
     .axis-person-card {
+      position: relative;
       --ac: #B8A686;
       --ac-soft: #F3ECD9;
       display: flex;
@@ -598,6 +599,9 @@
     #timeline-canvas[data-layer="figures"] .event-node.emperor .axis-person-card::before {
       content: '帝'; position:absolute; top:calc(2px * var(--v)); right:calc(2px * var(--v));
       color:#8d321f; font-size:calc(7px * var(--v)); font-weight:900; line-height:1;
+    }
+    #timeline-canvas[data-layer="figures"] .event-node.emperor.selected .axis-person-card::before {
+      color: #FFE8A3;
     }
     /* 各朝盛世：鎏金 */
     #timeline-canvas[data-layer="eras"] .axis-person-card { --ac: #C09A3E; --ac-soft: #FAF1D8; }

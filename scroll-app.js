@@ -4251,8 +4251,6 @@
         const scroller = document.getElementById('detail-scroll-container');
         scroller.scrollTop = 0;
         scroller.querySelectorAll('.dt-col').forEach((c) => { c.scrollTop = 0; });
-
-        loadBaike(item.bk || item.n);
       });
 
       if (centerView) {
@@ -4306,8 +4304,6 @@
         const scroller = document.getElementById('detail-scroll-container');
         scroller.scrollTop = 0;
         scroller.querySelectorAll('.dt-col').forEach((c) => { c.scrollTop = 0; });
-
-        loadBaike(item.lemma || DYNASTY_BAIKE[item.id] || item.name);
       });
 
       updateActiveHighlights();
@@ -4411,111 +4407,6 @@
         document.head.appendChild(script);
       });
     }
-
-    function resetBaikeUI(keyword) {
-      baikeBoxEl.hidden = false;
-      baikeBoxEl.dataset.state = 'loading';
-      document.getElementById('bk-state').textContent = '联网加载中…';
-      document.getElementById('bk-abstract').textContent = '';
-      document.getElementById('bk-abstract').classList.remove('expanded');
-      document.getElementById('bk-card').innerHTML = '';
-      baikeNoteEl.hidden = true;
-      baikeNoteEl.textContent = '';
-      baikeBodyEl.hidden = false;
-      baikeLinkEl.hidden = false;
-      baikeLinkEl.href = baikeUrl(keyword);
-      document.getElementById('bk-expand').hidden = true;
-    }
-
-    function renderBaike(data, keyword) {
-      baikeBoxEl.dataset.state = 'ok';
-      document.getElementById('bk-state').textContent = `《${stripHtml(data.key || keyword)}》`;
-
-      const abstract = stripHtml(data.abstract || data.desc || '');
-      const absEl = document.getElementById('bk-abstract');
-      absEl.textContent = abstract;
-
-      const card = (data.card || []).filter((c) => {
-        const val = stripHtml((c.value || []).join(' '));
-        return val && val.length <= 80 && !/^名称$/.test(c.name);
-      }).slice(0, 5);
-
-      const dl = document.getElementById('bk-card');
-      dl.innerHTML = card.map((c) =>
-        `<dt>${stripHtml(c.name)}</dt><dd>${stripHtml((c.value || []).join(' '))}</dd>`
-      ).join('');
-      dl.hidden = !card.length;
-
-      const expandBtn = document.getElementById('bk-expand');
-      expandBtn.hidden = abstract.length < 90;
-      expandBtn.textContent = '展开摘要';
-      expandBtn.onclick = () => {
-        const expanded = absEl.classList.toggle('expanded');
-        expandBtn.textContent = expanded ? '收起摘要' : '展开摘要';
-      };
-
-      baikeLinkEl.href = data.wapUrl ? data.wapUrl.replace(/^http:/, 'https:') : baikeUrl(keyword);
-      baikeLinkEl.hidden = false;
-      baikeBodyEl.hidden = false;
-      baikeNoteEl.hidden = false;
-      baikeNoteEl.textContent = '以上摘要与词条数据来自百度百科，仅供阅读参考。';
-    }
-
-    function setBaikeOffline() {
-      baikeBoxEl.dataset.state = 'offline';
-      document.getElementById('bk-state').textContent = '离线';
-      baikeBodyEl.hidden = true;
-      baikeNoteEl.hidden = false;
-      baikeNoteEl.textContent = '当前离线：百科详述已自动隐藏，本地史实内容仍可正常阅读。';
-      baikeBoxEl.hidden = false;
-    }
-
-    function setBaikeFallback(keyword, reason) {
-      baikeBoxEl.dataset.state = 'link';
-      document.getElementById('bk-state').textContent = reason === 'timeout' ? '网络超时' : '未能自动读取';
-      baikeBodyEl.hidden = true;
-      baikeLinkEl.hidden = false;
-      baikeLinkEl.href = baikeUrl(keyword);
-      baikeLinkEl.textContent = `在百度百科查看《${keyword}》 ›`;
-      baikeNoteEl.hidden = false;
-      baikeNoteEl.textContent = '百科摘要需联网从百度百科读取，当前无法自动加载，可点击上方链接查看原文。';
-    }
-
-    async function loadBaike(keyword) {
-      const key = stripParen(keyword).replace(/与.*$/, '') || keyword;
-      const token = ++baikeToken;
-      resetBaikeUI(key);
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setBaikeOffline();
-        return;
-      }
-
-      const cached = baikeCache.get(key);
-      if (cached) { renderBaike(cached, key); return; }
-
-      try {
-        const data = await jsonpBaike(key);
-        if (token !== baikeToken) return;
-        if (!data || (!data.abstract && !(data.card || []).length)) {
-          setBaikeFallback(key, 'empty');
-          return;
-        }
-        baikeCache.set(key, data);
-        renderBaike(data, key);
-      } catch (err) {
-        if (token !== baikeToken) return;
-        setBaikeFallback(key, err && err.message === 'timeout' ? 'timeout' : 'network');
-      }
-    }
-
-    window.addEventListener('online', () => {
-      if (currentDetail) {
-        const d = currentDetail.data;
-        loadBaike(d.bk || d.lemma || DYNASTY_BAIKE[d.id] || d.title || d.name);
-      }
-    });
-    window.addEventListener('offline', () => setBaikeOffline());
 
     /********************************************************************
      * 10.5 应用内百科阅读器
@@ -5507,7 +5398,7 @@
       if (!bandHintEl) return;
       const map = {
         events: '轻点竹简 · 查看<b>史事详述</b>',
-        figures: '轻点竖卡 · 查看<b>关键人物生平</b>',
+        figures: '轻点竖卡 · 查看<b>帝王与人物生平</b>',
         eras: '轻点竖卡 · 查看<b>盛世始末</b>'
       };
       bandHintEl.innerHTML = map[state.axisLayer] || '';
