@@ -3420,6 +3420,7 @@
 
     function buildAxisNodes() {
       eventsLayer.innerHTML = '';
+      activeDockItems = [];
       const items = getAxisItems();
       const isPerson = !!CARD_LAYERS[state.axisLayer];
 
@@ -3809,17 +3810,21 @@
       const nodeTop = GEOM.axisY - Math.round(7 * v);
       const isCardLayer = !!CARD_LAYERS[state.axisLayer];
 
+      const figureStemRows = [Math.round(20 * v), Math.round(28 * v)];
+      const emperorStemRows = [Math.round(30 * v), Math.round(40 * v)];
+      const getNodeStemH = (item, idx) => {
+        if (!isCardLayer) return GEOM.stems[idx % GEOM.stems.length];
+        return (item.el.classList.contains('emperor') ? emperorStemRows : figureStemRows)[idx % 2];
+      };
+
       /* 统一水平避让池：与左侧已放节点间距不足 gap 时默认收起标签（只留圆点），
          但保留引线高度，一旦竖向光标接近该轴上圆点时，被遮蔽的牌子即可置顶弹出并享受同款放大动效 */
       function placeNodes(items, gap, apply) {
         let lastX = -Infinity;
-        const isCard = !!CARD_LAYERS[state.axisLayer];
-        const figureStemRows = [Math.round(20 * v), Math.round(28 * v)];
-        const emperorStemRows = [Math.round(30 * v), Math.round(40 * v)];
         items.forEach((item, idx) => {
           const x = yearToX(item.data.year);
           const forced = item.el.classList.contains('selected');
-          const stemH = isCard ? stemRows[idx % 2] : GEOM.stems[idx % GEOM.stems.length];
+          const stemH = getNodeStemH(item, idx);
           item.defaultStemH = stemH;
           if (x - lastX < gap && !forced) {
             item.el.classList.add('label-hidden');
@@ -3833,36 +3838,47 @@
           }
           lastX = x;
           item.el.classList.remove('label-hidden');
-          apply(item, x, idx);
+          apply(item, x, idx, stemH);
         });
       }
 
       if (!isCardLayer) {
         const halfW = eventPackHalfW();
-        placeNodes(domCache.events, halfW * 2 + 6, (item, x, idx) => {
+        placeNodes(domCache.events, halfW * 2 + 6, (item, x, idx, stemH) => {
           const { el, stemEl } = item;
           item.x = x;
           item.row = 0;
           el.style.left = `${x}px`;
           el.style.top = `${nodeTop}px`;
-          stemEl.style.height = `${GEOM.stems[idx % GEOM.stems.length]}px`;
+          stemEl.style.height = `${stemH}px`;
           el.classList.toggle('folded-by-zoom', !!state.axisLayer && isFoldedByZoom);
         });
       } else {
         const cardW = CARD_W * v;
-        const stemRows = [Math.round(12 * v), Math.round(12 * v)];
-        // 帝王上排：卡片整体倒挂于轴线上方；关键人物下排：卡片垂于轴线下方
-        placeNodes(domCache.events, cardW + 6, (item, x, idx) => {
+        const emperorCardW = 41 * v;
+        const applyCard = (item, x, idx, stemH) => {
           const { el, stemEl } = item;
           const isEmp = el.classList.contains('emperor');
-          const stemH = (item.el.classList.contains('emperor') ? emperorStemRows : figureStemRows)[idx % 2];
           item.x = x;
           item.row = isEmp ? 1 : 0;
           el.style.left = `${x}px`;
           el.style.top = `${nodeTop}px`;
           stemEl.style.height = `${stemH}px`;
           el.classList.toggle('folded-by-zoom', !!state.axisLayer && isFoldedByZoom);
-        });
+        };
+        // 帝王上排（卡片倒挂于轴线上方）与关键人物下排（卡片垂于轴线下方）分轨避让，互不遮蔽
+        if (state.axisLayer === 'figures') {
+          const emperors = [];
+          const figures = [];
+          domCache.events.forEach((item) => {
+            if (item.el.classList.contains('emperor')) emperors.push(item);
+            else figures.push(item);
+          });
+          placeNodes(emperors, emperorCardW + 6, applyCard);
+          placeNodes(figures, cardW + 6, applyCard);
+        } else {
+          placeNodes(domCache.events, cardW + 6, applyCard);
+        }
       }
 
       // Read label metrics together after all geometry/style writes.
