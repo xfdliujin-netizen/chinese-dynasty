@@ -435,6 +435,7 @@
       this._cameraSettleTimer = null;
       this._cameraViewportRect = null;
       this._lastCameraViewBox = null;
+      this._lastAppliedCamKey = null;
       this._baseViewBoxCam = null;
       this._hoveredPrefEl = null;
       this._hoverRaf = null;
@@ -3356,7 +3357,7 @@
         pin.classList.toggle('is-current', isCurrent);
         if (isCurrent) currentPin = pin;
       });
-      if (currentPin && currentPin.parentNode) {
+      if (currentPin && currentPin.parentNode && currentPin.parentNode.lastChild !== currentPin) {
         currentPin.parentNode.appendChild(currentPin);
       }
     }
@@ -3596,6 +3597,16 @@
 
     _positionMilestoneBalloon(viewportRect = null) {
       if (!this.activeMilestone || !this.activeMilestone.milestone.coord) return;
+      if (
+        typeof document !== 'undefined' &&
+        document.body &&
+        document.body.classList.contains('atlas-embed') &&
+        typeof window !== 'undefined' &&
+        window.innerWidth >= 768
+      ) {
+        this.milestoneBalloon.classList.remove('is-offscreen');
+        return;
+      }
       const [sx, sy] = this.projector.toScreen(
         this.activeMilestone.milestone.coord[0],
         this.activeMilestone.milestone.coord[1]
@@ -3605,7 +3616,7 @@
         (this.dragState && this.dragState.rect) ||
         (this.pinchState && this.pinchState.rect) ||
         this._cameraViewportRect ||
-        this.svg.getBoundingClientRect();
+        this._getUnscaledSvgRect();
       if (!rect.width || !rect.height) return;
       this._cameraViewportRect = rect;
       const scale = Math.min(rect.width / this.camera.w, rect.height / this.camera.h);
@@ -4970,7 +4981,7 @@
         el.classList.toggle('is-current', idx === activeIdx)
       );
       const pane = this._id('chronicle-pane');
-      if (!pane || this.paneCollapsed) return;
+      if (!pane || this.paneCollapsed || this.isScrubbing) return;
       if (this._isMobileViewport() && !this.mobileChronicleOpen) {
         return;
       }
@@ -6185,7 +6196,7 @@
 
     _findNearestPersonPin(clientX, clientY, maxPx = 26) {
       if (!this.activePerson || !this.grpJourney || !this.svg) return null;
-      const rect = this._cameraViewportRect || this.svg.getBoundingClientRect();
+      const rect = this._cameraViewportRect || this._getUnscaledSvgRect();
       if (!rect.width || !rect.height) return null;
       this._cameraViewportRect = rect;
       const screenScale = Math.min(rect.width / this.camera.w, rect.height / this.camera.h);
@@ -7278,7 +7289,7 @@
     }
 
     _findNearestTouchNode(clientX, clientY, maxPx = 22) {
-      const rect = this._cameraViewportRect || this.svg.getBoundingClientRect();
+      const rect = this._cameraViewportRect || this._getUnscaledSvgRect();
       if (!rect.width || !rect.height) return { settlementEl: null, milestoneEl: null };
       this._cameraViewportRect = rect;
       const [sx, sy] = this._clientToSvgPoint(clientX, clientY);
@@ -8307,8 +8318,12 @@
         if (x !== null) scrubAt(x);
         this.isScrubbing = false;
         if (this.svg && this.svg.classList) this.svg.classList.remove('is-scrubbing');
-        if (wasDragging && !this.activePerson && this.dynasties && this.dynasties[this.dynastyIdx]) {
-          this._syncAutoMilestoneBalloon(this.dynasties[this.dynastyIdx]);
+        if (wasDragging && this.dynasties && this.dynasties[this.dynastyIdx]) {
+          this._lastHighlightedMilestoneKey = null;
+          this._highlightCurrentMilestone(this.dynasties[this.dynastyIdx]);
+          if (!this.activePerson) {
+            this._syncAutoMilestoneBalloon(this.dynasties[this.dynastyIdx]);
+          }
         }
       });
       track.addEventListener('pointercancel', () => {
@@ -8318,8 +8333,12 @@
         this.isScrubbing = false;
         if (this.svg && this.svg.classList) this.svg.classList.remove('is-scrubbing');
         trackRect = null;
-        if (wasDragging && !this.activePerson && this.dynasties && this.dynasties[this.dynastyIdx]) {
-          this._syncAutoMilestoneBalloon(this.dynasties[this.dynastyIdx]);
+        if (wasDragging && this.dynasties && this.dynasties[this.dynastyIdx]) {
+          this._lastHighlightedMilestoneKey = null;
+          this._highlightCurrentMilestone(this.dynasties[this.dynastyIdx]);
+          if (!this.activePerson) {
+            this._syncAutoMilestoneBalloon(this.dynasties[this.dynastyIdx]);
+          }
         }
       });
     }
@@ -8877,7 +8896,12 @@
         this._stageWrap.style.transform = '';
       }
       if (this.svg && typeof this.svg.setAttribute === 'function') {
-        const vb = `${this.camera.x.toFixed(1)} ${this.camera.y.toFixed(1)} ${this.camera.w.toFixed(1)} ${this.camera.h.toFixed(1)}`;
+        const ov = this._stageWrap ? 0.25 : 0;
+        const vbX = this.camera.x - this.camera.w * ov;
+        const vbY = this.camera.y - this.camera.h * ov;
+        const vbW = this.camera.w * (1 + ov * 2);
+        const vbH = this.camera.h * (1 + ov * 2);
+        const vb = `${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`;
         if (vb !== this._lastCameraViewBox) {
           this.svg.setAttribute('viewBox', vb);
           this._lastCameraViewBox = vb;
@@ -8892,10 +8916,10 @@
     }
 
     _getUnscaledSvgRect() {
-      if (this._stageWrap && this._stageWrap.style && this._stageWrap.style.transform) {
-        this._commitStageTransform();
-      }
-      return this.svg.getBoundingClientRect();
+      const host = this.viewportFrame || this.svg;
+      return host && typeof host.getBoundingClientRect === 'function'
+        ? host.getBoundingClientRect()
+        : { left: 0, top: 0, width: 1000, height: 700 };
     }
 
     _finishCameraMotion() {
@@ -8903,8 +8927,9 @@
       clearTimeout(this._cameraSettleTimer);
       this._cameraSettleTimer = null;
       this._commitStageTransform();
+      this._lastAppliedCamKey = `${this.camera.x.toFixed(1)} ${this.camera.y.toFixed(1)} ${this.camera.w.toFixed(1)} ${this.camera.h.toFixed(1)}`;
       this._cameraViewportRect = null;
-      const rect = this.svg.getBoundingClientRect();
+      const rect = this._getUnscaledSvgRect();
       this._cameraViewportRect = rect;
       this.svg.classList.remove('is-camera-moving');
       if (this.viewportFrame && this.viewportFrame.classList) {
@@ -8936,10 +8961,66 @@
         (this.pinchState && this.pinchState.rect) ||
         this._cameraViewportRect;
       const rect = cachedRect || this._getUnscaledSvgRect();
-      const viewBox = `${this.camera.x.toFixed(1)} ${this.camera.y.toFixed(1)} ${this.camera.w.toFixed(1)} ${this.camera.h.toFixed(1)}`;
+      const camKey = `${this.camera.x.toFixed(1)} ${this.camera.y.toFixed(1)} ${this.camera.w.toFixed(1)} ${this.camera.h.toFixed(1)}`;
       const zoomChanged =
         this._lastTypographyWidth !== undefined &&
         Math.abs(this.camera.w - this._lastTypographyWidth) > 0.05;
+
+      if (
+        !forceTypography &&
+        this._stageWrap &&
+        this._baseViewBoxCam &&
+        rect &&
+        rect.width > 0 &&
+        rect.height > 0
+      ) {
+        if (camKey === this._lastAppliedCamKey) return;
+        this._lastAppliedCamKey = camKey;
+        this._cameraViewportRect = rect;
+        this.hoverTip.classList.add('is-hidden');
+        this._clearHoveredPrefecture();
+        this.svg.classList.add('is-camera-moving');
+        if (this.viewportFrame && this.viewportFrame.classList) {
+          this.viewportFrame.classList.add('is-camera-moving');
+        }
+        if (!this.flyRaf) {
+          clearTimeout(this._cameraSettleTimer);
+          this._cameraSettleTimer = setTimeout(() => this._finishCameraMotion(), 120);
+        }
+        const base = this._baseViewBoxCam;
+        const rw = rect.width;
+        const rh = rect.height;
+        const baseScale = Math.min(rw / base.w, rh / base.h);
+        const newScale = Math.min(rw / this.camera.w, rh / this.camera.h);
+        const sRatio = newScale / Math.max(1e-6, baseScale);
+        const tx = (base.x + base.w * 0.5 - (this.camera.x + this.camera.w * 0.5)) * newScale;
+        const ty = (base.y + base.h * 0.5 - (this.camera.y + this.camera.h * 0.5)) * newScale;
+        const maxTx = (0.75 * sRatio - 0.52) * rw;
+        const maxTy = (0.75 * sRatio - 0.52) * rh;
+        if (
+          sRatio >= 0.72 &&
+          sRatio <= 1.75 &&
+          maxTx > 0 &&
+          maxTy > 0 &&
+          Math.abs(tx) <= maxTx &&
+          Math.abs(ty) <= maxTy
+        ) {
+          this._stageWrap.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sRatio.toFixed(5)})`;
+          if (Math.abs(sRatio - 1) > 0.03) this._updateScaleBar(rect);
+          if (this.activeMilestone) this._positionMilestoneBalloon(rect);
+          return;
+        }
+        // Outside overscan buffer: rebase viewBox once and reset stage transform.
+        this._commitStageTransform();
+        if (this._typoDirty || this._lastTypographyWidth === undefined || zoomChanged) {
+          const zoomOnly = !this._typoDirty && this._lastTypographyWidth !== undefined;
+          this._rescaleSvgTypography({ zoomOnly });
+        }
+        this._updateScaleBar(rect);
+        if (this.activeMilestone) this._positionMilestoneBalloon(rect);
+        return;
+      }
+
       if (forceTypography) {
         clearTimeout(this._cameraSettleTimer);
         this._cameraSettleTimer = null;
@@ -8947,7 +9028,7 @@
         if (this.viewportFrame && this.viewportFrame.classList) {
           this.viewportFrame.classList.remove('is-camera-moving');
         }
-      } else if (this._lastCameraViewBox !== null && viewBox !== this._lastCameraViewBox) {
+      } else if (this._lastAppliedCamKey !== null && camKey !== this._lastAppliedCamKey) {
         this._cameraViewportRect = rect;
         this.hoverTip.classList.add('is-hidden');
         this._clearHoveredPrefecture();
@@ -8960,6 +9041,7 @@
           this._cameraSettleTimer = setTimeout(() => this._finishCameraMotion(), 120);
         }
       }
+      this._lastAppliedCamKey = camKey;
       this._commitStageTransform();
       // Keep typography scale(invScale) synchronized on every zoom frame via the
       // _zoomScaleNodes fast-path so font sizes scale smoothly without stepping.
@@ -8980,7 +9062,7 @@
       const lblEl = this._id('scale-label-text');
       const barEl = this._id('scale-ruler-bar');
       if (!lblEl || !barEl || !this.svg) return;
-      const rect = viewportRect || (this.dragState && this.dragState.rect) || this.svg.getBoundingClientRect();
+      const rect = viewportRect || (this.dragState && this.dragState.rect) || this._getUnscaledSvgRect();
       const rw = rect.width || 1000;
       const rh = rect.height || 700;
       const screenScale = Math.min(rw / this.camera.w, rh / this.camera.h);
@@ -9998,9 +10080,7 @@
         (this.dragState && this.dragState.rect) ||
         (this.pinchState && this.pinchState.rect) ||
         this._cameraViewportRect ||
-        (typeof this.svg.getBoundingClientRect === 'function'
-          ? this.svg.getBoundingClientRect()
-          : null);
+        this._getUnscaledSvgRect();
       if (svgRect && svgRect.width) this._cameraViewportRect = svgRect;
       const rw = (svgRect && svgRect.width) || vw || 1000;
       const rh = (svgRect && svgRect.height) || rw * 0.7;
@@ -12655,7 +12735,7 @@
           const k = nextW / this.pinchState.camW;
           const midX = (pts[0].x + pts[1].x) * 0.5;
           const midY = (pts[0].y + pts[1].y) * 0.5;
-          const rect = this.pinchState.rect || this.svg.getBoundingClientRect();
+          const rect = this.pinchState.rect || this._getUnscaledSvgRect();
           const scale = Math.min(rect.width / nextW, rect.height / (this.pinchState.camH * k));
           const padX = (rect.width - nextW * scale) * 0.5;
           const padY = (rect.height - this.pinchState.camH * k * scale) * 0.5;
@@ -12683,7 +12763,7 @@
           }
         }
         if (this.didPan) {
-          const rect = this.dragState.rect || this.svg.getBoundingClientRect();
+          const rect = this.dragState.rect || this._getUnscaledSvgRect();
           const scale = Math.min(rect.width / this.camera.w, rect.height / this.camera.h);
           this.camera.x = this.dragState.camX - dx / scale;
           this.camera.y = this.dragState.camY - dy / scale;
@@ -12967,6 +13047,12 @@
         const wasPan = this.didPan;
         this.dragState = null;
         this.svg.classList.remove('is-panning');
+        if (wasPan) {
+          clearTimeout(this._cameraSettleTimer);
+          this._cameraSettleTimer = setTimeout(() => this._finishCameraMotion(), 50);
+        } else if (this._stageWrap && this._stageWrap.style && this._stageWrap.style.transform) {
+          this._finishCameraMotion();
+        }
         if (!wasPan && this.challenge && this._quizChipAt(e.clientX, e.clientY)) {
           const nextBtn = this._id('act-next-round');
           if (nextBtn) nextBtn.click();
@@ -12977,7 +13063,7 @@
           this._recordGestureClick();
           const [sx, sy] = this._clientToSvgPoint(e.clientX, e.clientY);
           const pend = this.challenge.pendingGuess;
-          const svgPerPx = this.camera.w / Math.max(1, this.svg.getBoundingClientRect().width);
+          const svgPerPx = this.camera.w / Math.max(1, this._getUnscaledSvgRect().width);
           if (pend && Math.hypot(sx - pend[0], sy - pend[1]) <= 14 * svgPerPx) {
             // Clicking the pending mark again confirms it.
             this._evaluateLocateClick(pend[0], pend[1]);
@@ -13162,7 +13248,7 @@
           this._cameraViewportRect = null;
           this._scrubberRailWidth = 0;
         });
-        this._cameraResizeObserver.observe(this.svg);
+        this._cameraResizeObserver.observe(this.viewportFrame || this.svg);
       }
     }
 
@@ -15044,7 +15130,7 @@
   const box=document.createElement('div');box.id='scrubber-loupe';
   box.innerHTML='<canvas></canvas><div class="loupe-year"></div>';document.body.appendChild(box);
   const canvas=box.querySelector('canvas'),ctx=canvas.getContext('2d'),label=box.querySelector('.loupe-year');
-  let timer=0,drawFrame=0,down=null,active=false;
+  let timer=0,drawFrame=0,down=null,active=false,trackRect=null;
   function requestDraw(){if(drawFrame)return;drawFrame=requestAnimationFrame(()=>{drawFrame=0;if(active)draw();});}
   const yearLabel=y=>y<0?'前'+Math.abs(y):String(y);
   function draw(){
@@ -15058,12 +15144,12 @@
    for(let y=Math.ceil(c-span);y<=c+span;y++){if(!y||y<app.minYear||y>app.maxYear)continue;let x=px(y),major=y%5===0;ctx.strokeStyle=major?'#9e8567':'#dfd4c3';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,34);ctx.lineTo(x,major?61:47);ctx.stroke();if(major){ctx.fillStyle='#78644e';ctx.font='11px sans-serif';ctx.textAlign='center';ctx.fillText(yearLabel(y),x,77);}}
    ctx.strokeStyle='#b8332a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(w/2,0);ctx.lineTo(w/2,88);ctx.stroke();
    label.textContent=app.formatYear(c)+' · 左右移动逐年微调';
-   const r=track.getBoundingClientRect();box.style.left=Math.max(12,Math.min(window.innerWidth-w-12,(down?down.x:r.x+r.width/2)-w/2))+'px';box.style.top=Math.max(64,r.top-h-16)+'px';
+   const r=trackRect||track.getBoundingClientRect();trackRect=r;box.style.left=Math.max(12,Math.min(window.innerWidth-w-12,(down?down.x:r.x+r.width/2)-w/2))+'px';box.style.top=Math.max(64,r.top-h-16)+'px';
   }
-  function end(){clearTimeout(timer);if(drawFrame){cancelAnimationFrame(drawFrame);drawFrame=0;}down=null;active=false;app._fineScrub=null;app._drawScrubberLoupe=null;box.classList.remove('on');}
-  track.addEventListener('pointerdown',e=>{if(e.button||app.challenge)return;down={x:e.clientX,y:e.clientY,id:e.pointerId};timer=setTimeout(()=>{if(!down)return;active=true;app._fineScrub={x:down.x,year:app.year,pixelsPerYear:8};app._drawScrubberLoupe=requestDraw;draw();box.classList.add('on');},360);});
+  function end(){clearTimeout(timer);if(drawFrame){cancelAnimationFrame(drawFrame);drawFrame=0;}down=null;active=false;trackRect=null;app._fineScrub=null;app._drawScrubberLoupe=null;box.classList.remove('on');}
+  track.addEventListener('pointerdown',e=>{if(e.button||app.challenge)return;trackRect=track.getBoundingClientRect();down={x:e.clientX,y:e.clientY,id:e.pointerId};timer=setTimeout(()=>{if(!down)return;active=true;app._fineScrub={x:down.x,year:app.year,pixelsPerYear:8};app._drawScrubberLoupe=requestDraw;draw();box.classList.add('on');},360);});
   track.addEventListener('pointermove',e=>{if(!down)return;if(!active&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>12)clearTimeout(timer);if(active)requestDraw();});
-  track.addEventListener('pointerup',end);track.addEventListener('pointercancel',end);track.addEventListener('lostpointercapture',end);window.addEventListener('blur',end);
+  track.addEventListener('pointerup',end);track.addEventListener('pointercancel',end);track.addEventListener('lostpointercapture',end);window.addEventListener('blur',end);window.addEventListener('resize',()=>{trackRect=null;},{passive:true});
  }
  if(document.readyState==='complete')boot();else window.addEventListener('load',boot);
 })();

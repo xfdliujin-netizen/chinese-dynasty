@@ -2910,6 +2910,7 @@
      ********************************************************************/
     const viewportEl = document.getElementById('timeline-viewport');
     const canvasEl = document.getElementById('timeline-canvas');
+    const lensLayer = document.getElementById('lens-layer');
     const ticksLayer = document.getElementById('ticks-layer');
     const macroLayer = document.getElementById('macro-dynasty-layer');
     const subLayer = document.getElementById('sub-regime-layer');
@@ -2917,8 +2918,14 @@
     const axisLineEl = document.getElementById('events-axis-line');
     const centerEraBadge = document.getElementById('center-era-badge');
     const centerYearDisplay = document.getElementById('center-year-display');
+    const scrollCompassEl = document.querySelector('.scroll-center-compass');
     const zoomLabelEl = document.getElementById('zoom-label');
     const layerCountEl = document.getElementById('layer-count');
+    let cachedVw = 0;
+    function getViewportWidth() {
+      if (!cachedVw) cachedVw = viewportEl.clientWidth || 0;
+      return cachedVw;
+    }
 
     const domCache = { ticks: [], minors: [], macros: [], subs: [], events: [] };
 
@@ -2943,6 +2950,7 @@
       velocityX: 0,
       lastMoveTime: 0,
       lastMoveX: 0,
+      isFastScrolling: false,
       rafId: null,
       zoomAnimId: null,
       foldT: 0,
@@ -2964,6 +2972,7 @@
     };
 
     function recomputeGeometry() {
+      cachedVw = viewportEl.clientWidth || 0;
       const bandH = Math.max(180, viewportEl.clientHeight || 300);
       // 设计基准：轴线 204 + 卡片区约 139 = 348（人物视图含上排帝王区，需额外预留垂直空间）
       const baseV = Math.min(1.45, Math.max(0.60, (bandH - 8) / 348));
@@ -3019,7 +3028,7 @@
     }
 
     function getRightPadding(customScale = state.zoomScale) {
-      return Math.max(Math.ceil(viewportEl.clientWidth / 2), 48, Math.round(BASE_RIGHT_PADDING * Math.min(1, customScale + 0.15)));
+      return Math.max(Math.ceil(getViewportWidth() / 2), 48, Math.round(BASE_RIGHT_PADDING * Math.min(1, customScale + 0.15)));
     }
 
     function yearToX(year, customScale = state.zoomScale) {
@@ -3050,8 +3059,8 @@
     }
 
     /* 画布窄于一屏时（例如缩到 5%）左右居中，避免全部挤在左边 */
-    function getCenterPad(customScale = state.zoomScale) {
-      return Math.max(0, (viewportEl.clientWidth - getTotalCanvasWidth(customScale)) / 2);
+    function getCenterPad(customScale = state.zoomScale, vw = getViewportWidth()) {
+      return Math.max(0, (vw - getTotalCanvasWidth(customScale)) / 2);
     }
 
     /* 竹简防遮压排布参数：实际半宽 = slipW/2 + 内边距/描边余量 */
@@ -3548,10 +3557,10 @@
       return { majorStep, minorStep };
     }
 
-    function layoutTicks(force = false) {
-      const vw = Math.max(280, viewportEl.clientWidth);
-      const pad = getCenterPad();
-      const viewLeft = state.scrollX - pad;
+    function layoutTicks(force = false, vwIn = getViewportWidth(), padIn = null, viewLeftIn = null) {
+      const vw = Math.max(280, vwIn);
+      const pad = padIn === null ? getCenterPad(state.zoomScale, vw) : padIn;
+      const viewLeft = viewLeftIn === null ? state.scrollX - pad : viewLeftIn;
       const from = Math.max(TIME_SEGMENTS[0].start, xToYear(viewLeft - vw * 0.6));
       const to = Math.min(1949, xToYear(viewLeft + vw * 1.6));
       if (!force && tickRange.step && from >= tickRange.from && to <= tickRange.to) return;
@@ -3594,8 +3603,12 @@
         const tick = domCache.ticks[used++];
         tick.yr = y;
         tick.baseX = x;
+        tick.__docked = false;
         tick.el.style.display = 'flex';
         tick.el.style.opacity = '1';
+        tick.el.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0) translateX(-50%)`;
+        tick.labelEl.style.transform = '';
+        tick.el.classList.remove('hot');
         setYearLabelAndWidth(tick, y, GEOM.v);
       }
 
@@ -3604,6 +3617,7 @@
         if (tick.yr !== null) {
           tick.el.style.display = 'none';
           tick.yr = null;
+          tick.__docked = false;
         }
       }
 
@@ -3647,10 +3661,9 @@
       return Math.abs(clampedShift) > 0.2 ? `translate3d(${clampedShift.toFixed(1)}px, 0, 0)` : '';
     }
 
-    function syncMacroSticky() {
-      const vw = viewportEl.clientWidth;
-      const pad = getCenterPad();
-      const viewLeft = state.scrollX - pad;
+    function syncMacroSticky(vw = getViewportWidth(), pad = null, viewLeftIn = null) {
+      const p = pad === null ? getCenterPad(state.zoomScale, vw) : pad;
+      const viewLeft = viewLeftIn === null ? state.scrollX - p : viewLeftIn;
       const viewRight = viewLeft + vw;
       const screenCenterX = viewLeft + vw * 0.5;
 
@@ -4620,8 +4633,7 @@
     /********************************************************************
      * 11. 滚动与缩放
      ********************************************************************/
-    function clampScrollX(x) {
-      const vw = viewportEl.clientWidth;
+    function clampScrollX(x, vw = getViewportWidth()) {
       const maxScroll = Math.max(0, getTotalCanvasWidth() - vw);
       return Math.max(0, Math.min(x, maxScroll));
     }
@@ -4694,15 +4706,10 @@
       }
 
       // 3. 动态双向收拢上下轴间距（消除朝代轴与下方人物/事件时间轴之间的大面积空当）：
-      //    - 当 mode === 'always' 时，预留完整三轨空间（activeTracks = 3）
-      //    - 当 mode === 'off' 时，0 轨展开（activeTracks = 0），上下轴向屏幕中央紧密靠拢
-      //    - 当 mode === 'auto' 时，根据当前光标所在朝代实际弹出的支系层数（0~3轨）动态伸缩！
-      //      例如在夏/商/西周/秦/隋/唐/元/明/清等无支系大一统朝代，activeTracks = 0，上下轴自动向中央合拢；
-      //      滑入东周/三国/两晋/南北朝/五代/宋辽金时，上下轴柔顺推开恰好的高度迎接下拉支系！
+      //    直接驱动上下各层 transform，避免改写 #timeline-canvas CSS 变量引发整棵子树样式重算
       const activeTracks = mode === 'always' ? 3 : (mode === 'off' ? 0 : (maxVisibleTrack + 1));
       const unusedTracks = Math.max(0, 3 - activeTracks);
       const trackStep = GEOM.subTrackStep || Math.round(38 * (GEOM.v || 1));
-      // 预留 10px 呼吸间隙，其余未用轨道高度由上轴下移 + 下轴上移共同向屏幕中央聚拢
       const totalClosePx = Math.max(0, unusedTracks * trackStep - (activeTracks === 0 ? Math.round(8 * (GEOM.v || 1)) : 0));
       const upperDownPx = Math.round(totalClosePx * 0.42);
       const lowerUpPx = -Math.round(totalClosePx * 0.58);
@@ -4710,8 +4717,14 @@
       if (canvasEl.__upperDownPx !== upperDownPx || canvasEl.__lowerUpPx !== lowerUpPx) {
         canvasEl.__upperDownPx = upperDownPx;
         canvasEl.__lowerUpPx = lowerUpPx;
-        canvasEl.style.setProperty('--upper-shift-y', `${upperDownPx}px`);
-        canvasEl.style.setProperty('--lower-shift-y', `${lowerUpPx}px`);
+        const upperTr = `translate3d(0, ${upperDownPx}px, 0)`;
+        const lowerTr = `translate3d(0, ${lowerUpPx}px, 0)`;
+        if (ticksLayer) ticksLayer.style.transform = upperTr;
+        if (lensLayer) lensLayer.style.transform = upperTr;
+        if (macroLayer) macroLayer.style.transform = upperTr;
+        if (subLayer) subLayer.style.transform = upperTr;
+        if (axisLineEl) axisLineEl.style.transform = lowerTr;
+        if (eventsLayer) eventsLayer.style.transform = lowerTr;
       }
     }
 
@@ -4725,9 +4738,11 @@
       scrollMotionTimer=setTimeout(()=>{document.body.classList.remove('scroll-in-motion');updateBrandConflict();},160);
     }
     function applyScrollTransform() {
-      state.scrollX = clampScrollX(state.scrollX);
+      const vw = getViewportWidth();
+      state.scrollX = clampScrollX(state.scrollX, vw);
       markScrollMotion();
-      const pad = getCenterPad();
+      const pad = getCenterPad(state.zoomScale, vw);
+      const viewLeft = state.scrollX - pad;
       // 折叠进度下内容在「完整居中 ⇄ 纯朝代居中」之间平滑过渡
       const offsetY = Math.round(GEOM.offsetY + ((GEOM.foldedOffsetY || GEOM.offsetY) - GEOM.offsetY) * (state.foldT || 0));
       canvasEl.style.transform = `translate3d(${pad - state.scrollX}px, ${offsetY}px, 0)`;
@@ -4735,7 +4750,7 @@
       // 悬浮品牌与朝代带文字重叠时自动变淡（节流 220ms）
       updateBrandConflict();
 
-      const centerX = state.scrollX + viewportEl.clientWidth / 2 - pad;
+      const centerX = viewLeft + vw * 0.5;
       const curYear = xToYear(centerX);
       const yearLabel = formatYearStr(curYear);
       if (centerYearDisplay.textContent !== yearLabel) centerYearDisplay.textContent = yearLabel;
@@ -4752,10 +4767,10 @@
       if (centerEraBadge.textContent !== eraLabel) centerEraBadge.textContent = eraLabel;
 
       syncCursorDynastyAndSubs(curDyn);
-      syncMacroSticky();
-      layoutTicks();
-      updateMinorYears();
-      magnifyTicks();
+      syncMacroSticky(vw, pad, viewLeft);
+      layoutTicks(false, vw, pad, viewLeft);
+      updateMinorYears(vw, pad, viewLeft);
+      magnifyTicks(vw, pad, viewLeft);
     }
 
     /* =========================================================================
@@ -4792,13 +4807,13 @@
       return { weight, pushX, normDist: u };
     }
 
-    function updateMinorYears() {
+    function updateMinorYears(vwIn = getViewportWidth(), padIn = null, viewLeftIn = null) {
       if (document.body.dataset.view !== 'scroll') return;
 
-      const vw = Math.max(280, viewportEl.clientWidth);
+      const vw = Math.max(280, vwIn);
       const cx = vw * 0.5;
-      const pad = getCenterPad();
-      const viewLeft = state.scrollX - pad;
+      const pad = padIn === null ? getCenterPad(state.zoomScale, vw) : padIn;
+      const viewLeft = viewLeftIn === null ? state.scrollX - pad : viewLeftIn;
       const viewRight = viewLeft + vw;
 
       // 收集视野内主刻度经过 Dock 推开后的真实屏幕包络盒
@@ -4893,31 +4908,39 @@
 
     let activeDockItems=[];
     function setClass(el,name,on) { if(el.classList.contains(name)!==on) el.classList.toggle(name,on); }
-    function magnifyTicks() {
+    function magnifyTicks(vwIn = getViewportWidth(), padIn = null, viewLeftIn = null) {
       if (document.body.dataset.view !== 'scroll') return;
 
-      const vw = viewportEl.clientWidth;
+      const vw = vwIn;
       const cx = vw * 0.5;
-      const viewLeft = state.scrollX - getCenterPad();
+      const pad = padIn === null ? getCenterPad(state.zoomScale, vw) : padIn;
+      const viewLeft = viewLeftIn === null ? state.scrollX - pad : viewLeftIn;
       let currentPeakYear = null;
       let currentPeakWeight = 0;
 
-      // 1. 主刻度：Apple Dock 升余弦放大 + 底部发光刻度尺阶梯伸展
+      // 1. 主刻度：仅对中央透镜半径内的刻度执行逐帧形变，半径外保持静态位置
       for (let i = 0; i < domCache.ticks.length; i++) {
         const tick = domCache.ticks[i];
         if (tick.yr === null) continue;
         const screenX = tick.baseX - viewLeft;
+        if (Math.abs(screenX - cx) >= DOCK_RADIUS) {
+          if (tick.__docked) {
+            tick.__docked = false;
+            tick.el.style.transform = `translate3d(${tick.baseX.toFixed(1)}px, 0, 0) translateX(-50%)`;
+            tick.labelEl.style.transform = '';
+            setClass(tick.el, 'hot', false);
+          }
+          continue;
+        }
         const { weight, pushX } = evalCenterRedLineDock(screenX, cx);
-
+        tick.__docked = true;
         const scale = 1 + weight * DOCK_MAX_ADD_SCALE;
-        const liftY = -weight * 4.2; // 向上优雅拱起，形成饱满的 Dock 弧线
-        const markScaleY = 1 + weight * 1.15;
+        const liftY = -weight * 4.2;
 
         tick.el.style.transform = `translate3d(${(tick.baseX + pushX).toFixed(2)}px, ${liftY.toFixed(2)}px, 0) translateX(-50%)`;
         tick.labelEl.style.transform = `scale(${scale.toFixed(3)})`;
-        tick.markEl.style.transform = `scaleY(${markScaleY.toFixed(2)})`;
         const isHot = weight > 0.56;
-        tick.el.classList.toggle('hot', isHot);
+        setClass(tick.el, 'hot', isHot);
         if (weight > currentPeakWeight) {
           currentPeakWeight = weight;
           currentPeakYear = tick.yr;
@@ -4933,13 +4956,11 @@
 
         const scale = 0.92 + weight * 1.48;
         const liftY = -weight * 3.6;
-        const markScaleY = 0.85 + weight * 0.95;
 
         m.el.style.transform = `translate3d(${(m.baseX + pushX).toFixed(2)}px, ${liftY.toFixed(2)}px, 0) translateX(-50%)`;
         m.labelEl.style.transform = `scale(${scale.toFixed(3)})`;
-        m.markEl.style.transform = `scaleY(${markScaleY.toFixed(2)})`;
         m.el.style.opacity = m.baseAlpha.toFixed(3);
-        m.el.classList.toggle('hot', weight > 0.65);
+        setClass(m.el, 'hot', weight > 0.65);
         if (weight > currentPeakWeight && m.baseAlpha > 0.6) {
           currentPeakWeight = weight;
           currentPeakYear = m.yr;
@@ -4947,27 +4968,24 @@
       }
 
       // 当新的刻度滑入中央红线峰值区时，赋予顶部中央罗盘轻微的 Apple Watch 表冠刻度跳动脉冲
-      if (currentPeakWeight > 0.72 && currentPeakYear !== lastHotTickYear) {
+      if (currentPeakWeight > 0.72 && currentPeakYear !== lastHotTickYear && !state.isFastScrolling) {
         lastHotTickYear = currentPeakYear;
-        const compassEl = document.querySelector('.scroll-center-compass');
-        if (compassEl) {
-          if(compassEl.animate) {
-            if(!compassPulseAnimation) {
-              compassPulseAnimation=compassEl.animate([
-                {transform:'translateX(-50%) scale(1)'},
-                {offset:.45,transform:'translateX(-50%) scale(1.055)',borderColor:'rgba(184,51,42,.58)'},
-                {transform:'translateX(-50%) scale(1)'}
-              ],{duration:240,easing:'cubic-bezier(0.22,1,0.36,1)'});
-            } else { compassPulseAnimation.currentTime=0; compassPulseAnimation.play(); }
+        if (scrollCompassEl && scrollCompassEl.animate) {
+          if (!compassPulseAnimation) {
+            compassPulseAnimation = scrollCompassEl.animate([
+              { transform: 'translateX(-50%) scale(1)' },
+              { offset: 0.45, transform: 'translateX(-50%) scale(1.055)' },
+              { transform: 'translateX(-50%) scale(1)' }
+            ], { duration: 240, easing: 'cubic-bezier(0.22,1,0.36,1)' });
+          } else {
+            compassPulseAnimation.currentTime = 0;
+            compassPulseAnimation.play();
           }
         }
       }
 
       // 3. 下方轴上的圆点与牌子联动引擎（以竖向光标接近轴上圆点为基准）：
-      //    - 光标接近轴上圆点时，圆点与下方牌子同步产生放大动效；
-      //    - 若光标接近到被密度抽样隐藏（.label-hidden）或被邻近牌子遮蔽的节点时，
-      //      自动将该被遮蔽的牌子置顶显示（.cursor-unmask-node + 动态高 z-index），并同步施加圆点与牌子动效；
-      //    - 帝王牌以底部中心向上放大，下排牌子以顶部中心向下放大。
+      //    - 快速甩动期间暂停自动掀开隐藏竹简（避免竖排 CJK 集中回流），停稳/慢滑时精准置顶最近隐藏节点
       if (state.axisLayer) {
         const radius = 76, items = domCache.events;
         let lo=0,hi=items.length;
@@ -4980,6 +4998,9 @@
         for(const item of activeDockItems) {
           if(nextActive.has(item)) continue;
           item.__dockActive=false;
+          item.__dockTransform='';
+          item.__dotTransform='';
+          item.__z='';
           item.cardEl.style.transform='';
           item.cardEl.classList.remove('dock-focus');
           item.el.classList.remove('cursor-unmask-node');
@@ -4991,12 +5012,16 @@
           const dist=item.x-viewLeft-cx,absD=Math.abs(dist),u=dist/radius,c=Math.cos(u*Math.PI*.5),weight=c*c;
           const pushX=Math.sin(u*Math.PI)*14*(1-Math.abs(u)*.45);
           item.__dockActive=true;
-          setClass(item.el,'cursor-unmask-node',weight>.35 || (item===closest && absD<42));
-          item.el.style.zIndex=String(36+Math.round(weight*48)+(item===closest?10:0));
+          const shouldUnmask = !state.isFastScrolling && item === closest && absD < 42;
+          setClass(item.el, 'cursor-unmask-node', shouldUnmask);
+          const zStr = String(36+Math.round(weight*48)+(item===closest?10:0));
+          if (item.__z !== zStr) { item.__z = zStr; item.el.style.zIndex = zStr; }
           const scale=1+weight*PERSON_CARD_FOCUS_GROWTH,dy=weight*3*(item.data.isEmperor?-1:1);
-          item.cardEl.style.transform=`translate3d(${pushX.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
+          const cardTr=`translate3d(${pushX.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
+          if (item.__dockTransform !== cardTr) { item.__dockTransform = cardTr; item.cardEl.style.transform = cardTr; }
           setClass(item.cardEl,'dock-focus',weight>.48);
-          item.dotEl.style.transform=`scale(${(1 + weight * 0.58).toFixed(3)})`;
+          const dotTr=`scale(${(1 + weight * 0.58).toFixed(3)})`;
+          if (item.__dotTransform !== dotTr) { item.__dotTransform = dotTr; item.dotEl.style.transform = dotTr; }
           setClass(item.dotEl,'dock-dot-active',weight > 0.42);
         }
         activeDockItems=nearby;
@@ -5090,6 +5115,7 @@
       if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
       if (state.zoomAnimId) { cancelAnimationFrame(state.zoomAnimId); state.zoomAnimId = null; }
       if (foldAnimId) { cancelAnimationFrame(foldAnimId); foldAnimId = null; canvasEl.classList.remove('fold-anim'); }
+      state.isFastScrolling = false;
     }
 
     /********************************************************************
@@ -5135,16 +5161,28 @@
 
       function startInertia() {
         let v = -state.velocityX * 16;
-        if (Math.abs(v) <= 1.2) { syncNavAfterScroll(); return; }
-        const stepInertia = () => {
-          v *= 0.92;
+        if (Math.abs(v) <= 1.2) {
+          state.isFastScrolling = false;
+          magnifyTicks();
+          syncNavAfterScroll();
+          return;
+        }
+        let prevTime = performance.now();
+        const stepInertia = (now) => {
+          const dt = Math.min(48, Math.max(4, now - prevTime));
+          prevTime = now;
+          const frames = dt / 16.667;
+          v *= Math.pow(0.92, frames);
+          state.isFastScrolling = Math.abs(v) > 22;
           const before = state.scrollX;
-          state.scrollX += v;
+          state.scrollX += v * frames;
           applyScrollTransform();
           if (Math.abs(v) > 0.5 && Math.abs(state.scrollX - before) > 0.1) {
             state.rafId = requestAnimationFrame(stepInertia);
           } else {
             state.rafId = null;
+            state.isFastScrolling = false;
+            magnifyTicks();
             syncNavAfterScroll();
           }
         };
@@ -5171,6 +5209,7 @@
           state.dragStartX = e.clientX;
           state.dragStartScrollX = state.scrollX;
           state.velocityX = 0;
+          state.isFastScrolling = false;
           state.lastMoveX = e.clientX;
           state.lastMoveTime = performance.now();
         }
@@ -5191,16 +5230,18 @@
           if (Math.abs(dx) > 6) state.hasMoved = true;
           if (!state.hasMoved) return;
 
-          state.scrollX = state.dragStartScrollX - dx;
-          scheduleScrollFrame();
-
           const now = performance.now();
           const dt = now - state.lastMoveTime;
           if (dt > 0) {
-            state.velocityX = (e.clientX - state.lastMoveX) / dt;
+            const rawV = (e.clientX - state.lastMoveX) / dt;
+            state.velocityX = dt > 80 ? rawV : state.velocityX * 0.6 + rawV * 0.4;
+            state.isFastScrolling = Math.abs(state.velocityX) > 1.4;
             state.lastMoveX = e.clientX;
             state.lastMoveTime = now;
           }
+
+          state.scrollX = state.dragStartScrollX - dx;
+          scheduleScrollFrame();
         }
       }, { passive: true });
 
@@ -5213,6 +5254,7 @@
         if (pinching && pointers.size < 2) {
           pinching = false;
           state.isDragging = false;
+          state.isFastScrolling = false;
           state.suppressClickUntil = performance.now() + 320;
           if (pointers.size === 1) {
             const remaining = Array.from(pointers.values())[0];
@@ -5238,6 +5280,7 @@
             startInertia();
             return;
           }
+          state.isFastScrolling = false;
 
           // 轻点：判断是否为双击放大
           const now = performance.now();
@@ -5272,7 +5315,7 @@
           setZoomScaleAnchored(state.zoomScale - e.deltaY * 0.004, e.clientX - rect.left);
         } else {
           state.scrollX += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 0.9;
-          applyScrollTransform();
+          scheduleScrollFrame();
         }
       }, { passive: false });
 
@@ -5841,7 +5884,12 @@
       const mode = conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''));
       if (mode) return;
       const start = () => {
-        if (!MAP_EMBED.booted) mapEmbedBoot(Number(state.lastMapYear) || 1800, null);
+        if (MAP_EMBED.booted) return;
+        if (state.isDragging || state.rafId || document.body.classList.contains('scroll-in-motion')) {
+          setTimeout(start, 1500);
+          return;
+        }
+        mapEmbedBoot(Number(state.lastMapYear) || 1800, null);
       };
       const arm = () => {
         setTimeout(() => {

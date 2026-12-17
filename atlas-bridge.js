@@ -3,23 +3,38 @@
    下行：{ __atlas:1, year, person, token } / { __atlas:1, __atlasQuery:1 }
    原则：只发消息，绝不重载文档，保证地图内部状态连续 */
 /* iOS：锁整页上下滑动（overflow:hidden 在 iOS Safari 上仍会出现橡皮筋滚动）。
-   触摸落在真实可滚动的容器（面板内容、史志窗格等）内时放行，其余一律拦截。 */
+   仅在 touchstart 时检查一次目标祖先是否真的可滚动，避免 touchmove 每帧触发 getComputedStyle 强制布局。 */
 (function () {
-  var isScrollable = function (el, axis) {
+  var allowTouchScroll = false;
+  var isScrollable = function (el) {
     var s = getComputedStyle(el);
-    var ov = axis === 'x' ? s.overflowX : s.overflowY;
-    return (ov === 'auto' || ov === 'scroll') &&
-      (axis === 'x' ? el.scrollWidth : el.scrollHeight) >
-      (axis === 'x' ? el.clientWidth : el.clientHeight) + 1;
+    var ovY = s.overflowY;
+    var ovX = s.overflowX;
+    if ((ovY === 'auto' || ovY === 'scroll') && el.scrollHeight > el.clientHeight + 1) return true;
+    if ((ovX === 'auto' || ovX === 'scroll') && el.scrollWidth > el.clientWidth + 1) return true;
+    return false;
   };
-  document.addEventListener('touchmove', function (e) {
-    var t = e.target;
+  var canScrollTarget = function (target) {
+    var t = target;
+    if (t && t.nodeType !== 1) t = t.parentElement;
+    if (t && t.closest && t.closest('#atlas-svg, #scrubber-track')) return false;
     while (t && t.nodeType === 1 && t !== document.documentElement) {
-      if (isScrollable(t, 'y') || isScrollable(t, 'x')) return;
+      if (isScrollable(t)) return true;
       t = t.parentElement;
     }
-    e.preventDefault();
+    return false;
+  };
+  document.addEventListener('touchstart', function (e) {
+    allowTouchScroll = e.touches.length === 1 && canScrollTarget(e.target);
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!allowTouchScroll) e.preventDefault();
   }, { passive: false });
+  function resetTouchScroll(e) {
+    if (!e.touches || e.touches.length === 0) allowTouchScroll = false;
+  }
+  document.addEventListener('touchend', resetTouchScroll, { passive: true });
+  document.addEventListener('touchcancel', resetTouchScroll, { passive: true });
 })();
 (function () {
   var EMBED = false;

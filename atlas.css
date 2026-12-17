@@ -397,12 +397,14 @@ h2 {
 
 #svg-stage-wrap {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transform-origin: 0 0;
+  left: -25%;
+  top: -25%;
+  width: 150%;
+  height: 150%;
+  transform-origin: 50% 50%;
   contain: layout style;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 #atlas-svg {
@@ -432,11 +434,17 @@ h2 {
 /* Pause infinite SVG pulse animations while camera or timeline is actively moving.
    Text strokes/halos stay intact so labels never flash during zoom or pan. */
 #atlas-svg.is-camera-moving,
+#atlas-svg.is-scrubbing {
+  text-rendering: optimizeSpeed;
+}
+
+#atlas-svg.is-camera-moving,
 #atlas-svg.is-camera-moving *,
 #atlas-svg.is-scrubbing,
 #atlas-svg.is-scrubbing * {
   animation: none !important;
   transition: none !important;
+  filter: none !important;
 }
 
 #atlas-svg.is-camera-moving .cap-breath-ring,
@@ -5788,7 +5796,7 @@ body.atlas-embed .archive-folder-tab small { display:none; }
 body.atlas-embed #chronicle-pane,body.atlas-embed #milestone-balloon,body.atlas-embed #genealogy-card,body.atlas-embed #journey-card { top:calc(env(safe-area-inset-top,0px) + 166px) !important; border:1px solid #d8cbb6 !important; border-radius:18px; background:rgba(252,249,242,.96); background-image:none; box-shadow:0 8px 28px #30251b18; }
 body.atlas-embed #chronicle-pane::after,body.atlas-embed #milestone-balloon::after,body.atlas-embed #genealogy-card::after,body.atlas-embed #journey-card::after { display:none; }
 }
-.atlas-view-switch { position:fixed; z-index:80; top:calc(env(safe-area-inset-top,0px) + 8px); left:50%; transform:translateX(-50%); display:flex; gap:3px; height:44px; padding:4px; box-sizing:content-box; border-radius:999px; background:rgba(252,249,242,.72); backdrop-filter:blur(18px) saturate(1.5); border:1px solid rgba(184,51,42,.24); box-shadow:0 6px 22px #1e18101f,inset 0 1px 0 #ffffffcc; align-items:center; }
+.atlas-view-switch { position:fixed; z-index:80; top:calc(env(safe-area-inset-top,0px) + 8px); left:50%; transform:translateX(-50%); display:flex; gap:3px; height:44px; padding:4px; box-sizing:content-box; border-radius:999px; background:rgba(252,249,242,.72); border:1px solid rgba(184,51,42,.24); box-shadow:0 6px 22px #1e18101f,inset 0 1px 0 #ffffffcc; align-items:center; }
 .atlas-view-switch button { height:36px; padding:0 20px; border:0; border-radius:999px; background:transparent; color:#6d5d47; font:700 15.5px 'Noto Serif SC','Songti SC',serif; letter-spacing:.06em; cursor:pointer; }
 .atlas-view-switch button { white-space:nowrap; flex-shrink:0; display:inline-flex; align-items:center; gap:7px; } .atlas-view-switch svg { width:18px; height:18px; flex:none; }
 .atlas-view-switch .active { background:linear-gradient(145deg,#C8382E,#9A241B); color:#fff8f0; box-shadow:0 3px 10px #b8332a57; }

@@ -360,8 +360,6 @@
       font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'PingFang SC', ui-monospace, monospace;
       white-space: nowrap;
       transform-origin: 50% 100%;
-      will-change: transform, color, background-color;
-      backface-visibility: hidden;
     }
     .tick-label .yr-era {
       font-size: 0.82em;
@@ -379,7 +377,6 @@
       background: rgba(154, 138, 116, 0.65);
       border-radius: 1px;
       transform-origin: 50% 100%;
-      will-change: transform, background-color;
     }
     /* 细分刻度：仅在屏幕缩放足够宽裕且远离主刻度碰撞区时才优雅浮现 */
     .minor-year .tick-label {
@@ -529,7 +526,6 @@
       align-items: center;
       transform-origin: top center;
       transition: opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.34, 1.4, 0.64, 1);
-      will-change: transform, opacity;
     }
 
     .stem-line { width: 1.5px; opacity: 0.65; }
@@ -3000,12 +2996,12 @@
       box-shadow: 0 1px 4px rgba(30, 24, 16, 0.08);
     }
 
-    /* 右下角轻提示胶囊同样晶透化 */
+    /* 右下角轻提示胶囊同样去模糊优化 */
     .band-hint {
       bottom: calc(18px + env(safe-area-inset-bottom, 0px)) !important;
-      background: rgba(34, 28, 22, 0.56) !important;
-      -webkit-backdrop-filter: blur(8px);
-      backdrop-filter: blur(8px);
+      background: rgba(34, 28, 22, 0.78) !important;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
       border: 1px solid rgba(255, 255, 255, 0.18);
     }
 
@@ -3318,7 +3314,7 @@
     /* -------------------------------------------------------------------------
        1 & 3. 全站 Apple 级弹簧交互动效（朝代块、竹简、人物卡片、事件列表、顶部胶囊）
        ------------------------------------------------------------------------- */
-    /* 顶部左题签、中罗盘、右工具舱、左下角图层舱同步升级为液态玻璃光泽 */
+    /* 顶部左题签、中罗盘、右工具舱、左下角图层舱采用高质感纸面渐变（避免每帧对滚动长卷做全屏 backdrop-filter 采样） */
     .scroll-float-brand,
     .scroll-center-compass,
     .zoom-capsule,
@@ -3326,13 +3322,13 @@
     .app-controls,
     .anim-dd-trigger {
       background:
-        linear-gradient(165deg, rgba(255, 255, 255, 0.44) 0%, rgba(250, 245, 235, 0.22) 55%, rgba(242, 234, 218, 0.34) 100%) !important;
-      -webkit-backdrop-filter: blur(12px) saturate(180%) !important;
-      backdrop-filter: blur(12px) saturate(180%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.62) !important;
+        linear-gradient(165deg, rgba(255, 253, 248, 0.94) 0%, rgba(250, 245, 235, 0.88) 55%, rgba(244, 237, 224, 0.92) 100%) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+      border: 1px solid rgba(255, 255, 255, 0.72) !important;
       box-shadow:
         0 8px 24px -4px rgba(28, 22, 14, 0.10),
-        inset 0 1.2px 0.8px rgba(255, 255, 255, 0.85),
+        inset 0 1.2px 0.8px rgba(255, 255, 255, 0.9),
         inset 0 -1px 1px rgba(184, 152, 102, 0.14) !important;
     }
 
@@ -3406,11 +3402,9 @@
     /* --- 3. 竖向时间光标落到第一层大朝代块时的统一悬浮效果 --- */
     .macro-dynasty-block {
       transform-origin: center bottom;
-      will-change: transform, box-shadow, filter;
       transition:
         transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-        filter 0.3s ease !important;
+        box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1) !important;
     }
     .macro-dynasty-block.cursor-hover-macro {
       transform: translate3d(0, -4px, 0) scale(1.018) !important;
@@ -3432,12 +3426,10 @@
     /* --- 2. 第二层与第三层细分政权：默认隐藏，随第一层主流朝代往下拉动效弹出 --- */
     .sub-regime-block {
       transform-origin: center top !important;
-      will-change: transform, opacity, filter;
       transition:
         transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
         opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.3s ease,
-        filter 0.28s ease !important;
+        box-shadow 0.3s ease !important;
     }
 
     /* 隐藏态：向上收拢回第一层朝代块底部背侧，透明且不响应误触 */
@@ -3445,7 +3437,6 @@
       opacity: 0 !important;
       pointer-events: none !important;
       transform: translate3d(0, -28px, 0) scaleY(0.45) scaleX(0.96) !important;
-      filter: blur(2px);
     }
 
     /* 下拉弹出态：从第一层主流朝代下方柔顺下拉展开，第1轨、第2轨、第3轨带微妙的阶梯瀑布层次 */
@@ -3453,7 +3444,6 @@
       opacity: 1 !important;
       pointer-events: auto !important;
       transform: translate3d(0, 0, 0) scaleY(1) scaleX(1) !important;
-      filter: blur(0);
     }
     .sub-regime-block.sub-cursor-linked {
       box-shadow:
@@ -3682,12 +3672,11 @@
        4. 左下角控制器重构为「一体化晶透双轨控制台（含一键收折圆钮）」，层次分明、紧凑优雅
        ========================================================================= */
 
-    /* --- 1. 确保第一/二/三层朝代文字与时间位移时硬件加速且不换行 --- */
+    /* --- 1. 确保第一/二/三层朝代文字与时间位移时不换行 --- */
     .macro-name,
     .macro-period,
     .sub-name,
     .sub-period {
-      will-change: transform;
       backface-visibility: hidden;
     }
 
@@ -3804,9 +3793,9 @@
       gap: 5px;
       padding: 6px 8px;
       border-radius: 14px;
-      background: rgba(250, 246, 238, 0.78);
-      -webkit-backdrop-filter: blur(20px) saturate(180%);
-      backdrop-filter: blur(20px) saturate(180%);
+      background: rgba(250, 246, 238, 0.94);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
       border: 1px solid rgba(255, 255, 255, 0.75);
       box-shadow: 0 10px 28px -4px rgba(28, 22, 14, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.9);
       transform-origin: left bottom;
@@ -4145,17 +4134,23 @@ body.map-interacting #layers-popover:not(.popup-focused) {
   }
 
 /* Frame-driven fisheye transforms must follow the gesture directly, without a second CSS tween. */
+#ticks-layer,
+#lens-layer,
+#macro-dynasty-layer,
+#sub-regime-layer,
+#events-layer {
+  contain: layout style;
+}
+.event-node {
+  contain: style;
+}
+.pulse-circle {
+  transition: none !important;
+}
 #timeline-canvas .vertical-bamboo-slip,
 #timeline-canvas .axis-person-card {
   transition-property:background,background-color,color,border-color,box-shadow !important;
 }
-body.scroll-in-motion #timeline-canvas .vertical-bamboo-slip,
-body.scroll-in-motion #timeline-canvas .axis-person-card,
-body.scroll-in-motion #timeline-canvas .slip-fold-wrapper,
-body.scroll-in-motion #timeline-canvas .pulse-circle {
-  transition:none !important;
-}
-body.scroll-in-motion #timeline-canvas .macro-dynasty-block,
-body.scroll-in-motion #timeline-canvas .sub-regime-block {
+body.scroll-in-motion #timeline-canvas .macro-dynasty-block.cursor-hover-macro {
   animation-play-state:paused !important;
 }

@@ -1,7 +1,7 @@
 /* 历史长卷 Service Worker
- * 策略：核心资源预缓存（cache-first），跨域字体运行时缓存。
+ * 策略：应用外壳（HTML/控制器 JS/CSS）网络优先、离线回退缓存；大数据脚本/图片/字体缓存优先。
  * 更新 CACHE 版本号即可触发旧缓存清理、客户端下次打开即换新。 */
-const CACHE = 'atlas-v2';
+const CACHE = 'atlas-v3';
 const PRECACHE = [
   './',
   './index.html',
@@ -24,6 +24,7 @@ const PRECACHE = [
   './icon-512.png',
   './favicon-32.png'
 ];
+const STATIC_DATA_RE = /\/(atlas-dynasty|atlas-lore|emperor-data|atlas_snapshots)\.js$/;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -47,8 +48,32 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
+  const isSameOrigin = url.origin === location.origin;
+  const isAppShell = isSameOrigin && !STATIC_DATA_RE.test(url.pathname) && (
+    req.mode === 'navigate' ||
+    /\.(html|js|css)$/.test(url.pathname) ||
+    url.pathname.endsWith('/')
+  );
+
+  if (isAppShell) {
+    e.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          const clone = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, clone));
+        }
+        return res;
+      }).catch(() =>
+        caches.match(req, { ignoreSearch: true }).then((hit) =>
+          hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())
+        )
+      )
+    );
+    return;
+  }
+
   e.respondWith(
-    caches.match(req, { ignoreSearch: url.origin !== location.origin }).then((hit) => {
+    caches.match(req, { ignoreSearch: !isSameOrigin }).then((hit) => {
       if (hit) return hit;
       return fetch(req).then((res) => {
         if (res && (res.status === 200 || res.type === 'opaque')) {
@@ -57,7 +82,6 @@ self.addEventListener('fetch', (e) => {
         }
         return res;
       }).catch(() => {
-        // 离线且未缓存：导航请求退回长卷首页
         if (req.mode === 'navigate') return caches.match('./index.html');
         return Response.error();
       });
